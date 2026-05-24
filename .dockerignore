@@ -1,0 +1,10 @@
+.git
+.gitignore
+*.md
+!README.md
+bin/
+coverage.out
+.env
+vendor/
+tests/
+**/*_test.go

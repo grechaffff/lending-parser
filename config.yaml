@@ -1,0 +1,86 @@
+# Lending Parser configuration
+# Все параметры можно переопределить через переменные окружения с префиксом LENDING_PARSER_
+# Вложенные ключи разделяются двойным подчёркиванием. Пример:
+#   LENDING_PARSER_CHAIN__RPC_URL=https://eth.llamarpc.com
+
+log:
+  # debug | info | warn | error
+  level: info
+  # json | console
+  format: json
+
+chain:
+  name: ethereum
+  chain_id: 1
+  # HTTP(S) RPC — обязательный (eth_call, eth_blockNumber, eth_getBlockByNumber).
+  rpc_url: "https://ethereum-rpc.publicnode.com"
+  # WebSocket RPC — опциональный. Если задан — используется подписка newHeads,
+  # иначе fallback на HTTP-поллинг с интервалом poll_period.
+  ws_url: ""
+  poll_period: 12s
+
+storage:
+  # memory | postgres
+  driver: postgres
+  # DSN для postgres. Игнорируется при driver=memory.
+  dsn: "postgres://parser:parser@postgres:5432/parser?sslmode=disable"
+
+api:
+  enabled: true
+  listen: ":8080"
+
+service:
+  # Максимум параллельных RPC-вызовов на один блок (fan-out по wallet × protocol).
+  max_parallel_rpc: 8
+  # Если true — при старте догоняет N последних блоков; пока false, ловим только новые.
+  catchup: false
+
+# Список отслеживаемых кошельков. Можно расширять без рестарта только через перезапуск сервиса.
+#
+# Чтобы быстро увидеть непустой ответ от парсера, в дефолтном списке должны быть
+# адреса с действующими lending-позициями. Биржевые hot wallets (Binance и т.п.)
+# лендингом не занимаются — пайплайн на них формально работает, но возвращает 0.
+#
+# Где взять «живые» адреса:
+#   - Etherscan -> aEthUSDC (0x98C23E…) или aEthWETH -> вкладка Holders.
+#   - app.aave.com -> любая подсветка whale-позиции.
+wallets:
+  - address: "0x176F3DAb24a159341c0509bB36B833E7fdd0a132"
+    label: "justin-sun-aave"
+  - address: "0x47ac0Fb4F2D84898e4D9E7b4DaB3C24507a6D503"
+    label: "binance-7-control"
+
+protocols:
+  aave_v3:
+    enabled: true
+    # https://aave.com/docs/resources/addresses → Ethereum mainnet
+    pool: "0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2"
+    pool_data_provider: "0x7B4EB56E7CD4b454BA8ff71E4518426369a138a3"
+    oracle: "0x54586bE62E3c3580375aE3723C145253060Ca0C2"
+
+  morpho_blue:
+    enabled: true
+    # https://docs.morpho.org/morpho/contracts/morpho/
+    morpho: "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb"
+    # Идентификаторы рынков Morpho Blue (bytes32). Найти можно через MorphoBlue subgraph
+    # либо вычислить keccak256(abi.encode(MarketParams)).
+    # Примеры (wstETH/WETH, wbIB01/USDC):
+    markets:
+      - id: "0xc54d7acf14de29e0e5527cabd7a576506870346a78a11a6762e2cca66322ec41"
+        label: "wstETH/WETH-86"
+      - id: "0x49bb2d114be9041a787432952927f6f144f05ad3e83196a7d062f374ee11d0ee"
+        label: "wbIB01/USDC-86.5"
+
+# Chainlink-фиды для fallback-оракула (адрес фида price feed возвращает USD c фидовыми decimals).
+# Используется как резерв, если AaveOracle не знает токен (Morpho loan/collateral вне Aave-резервов).
+chainlink_feeds:
+  - token: "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"   # WETH
+    feed:  "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419"   # ETH/USD
+  - token: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"   # USDC
+    feed:  "0x8fFfFfd4AfB6115b954Bd326cbe7B4BA576818f6"   # USDC/USD
+  - token: "0xdAC17F958D2ee523a2206206994597C13D831ec7"   # USDT
+    feed:  "0x3E7d1eAB13ad0104d2750B8863b489D65364e32D"   # USDT/USD
+  - token: "0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599"   # WBTC
+    feed:  "0xF4030086522a5bEEa4988F8cA5B36dbC97BeE88c"   # BTC/USD
+  - token: "0x7f39C581F595B53c5cb19bD0b3f8dA6c935E2Ca0"   # wstETH
+    feed:  "0x8770d8dEb4Bc923bf929cd260280B5F1dd69564D"   # wstETH/ETH * ETH/USD (упрощённо тут wstETH/USD прокси)

@@ -1,0 +1,65 @@
+# docker-compose.yml — поднимает Postgres + миграции + сам сервис.
+# Запуск:    docker compose up --build
+# Остановка: docker compose down -v
+
+services:
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: parser
+      POSTGRES_PASSWORD: parser
+      POSTGRES_DB: parser
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U parser -d parser"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  migrate:
+    image: postgres:16-alpine
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./migrations:/migrations:ro
+    environment:
+      PGPASSWORD: parser
+    # Применяем все миграции по порядку. Идемпотентно (CREATE TABLE IF NOT EXISTS).
+    entrypoint: >
+      sh -c '
+        for f in /migrations/*.sql; do
+          echo "Applying $$f";
+          psql -h postgres -U parser -d parser -f $$f || exit 1;
+        done
+      '
+    restart: "no"
+
+  parser:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      # RPC можно переопределить через .env-файл рядом с docker-compose.yml
+      LENDING_PARSER_CHAIN__RPC_URL: "${RPC_URL:-https://ethereum-rpc.publicnode.com}"
+      LENDING_PARSER_CHAIN__WS_URL: "${WS_URL:-}"
+      LENDING_PARSER_STORAGE__DSN: "postgres://parser:parser@postgres:5432/parser?sslmode=disable"
+      LENDING_PARSER_LOG__LEVEL: "${LOG_LEVEL:-info}"
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
+
+volumes:
+  pgdata: {}
